@@ -1,0 +1,127 @@
+name: CI
+
+on:
+  push:
+    branches: ["main", "master"]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: edsis
+          POSTGRES_USER: edsis
+          POSTGRES_PASSWORD: edsis_dev
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U edsis -d edsis"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:8-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://edsis:edsis_dev@localhost:5432/edsis?schema=public
+      E2E_DATABASE_URL: postgresql://edsis:edsis_dev@localhost:5432/edsis?schema=public
+      REDIS_HOST: localhost
+      REDIS_PORT: 6379
+      JWT_ACCESS_SECRET: ci-access-secret-with-at-least-thirty-two-chars
+      JWT_REFRESH_SECRET: ci-refresh-secret-with-at-least-thirty-two-chars
+      JWT_ACCESS_EXPIRES_IN: 15m
+      JWT_REFRESH_EXPIRES_IN: 7d
+      COOKIE_SECRET: ci-cookie-secret-with-at-least-thirty-two-chars
+      SUPER_ADMIN_EMAIL: admin@example.com
+      SUPER_ADMIN_PASSWORD: ChangeMe123
+      NEXT_PUBLIC_API_URL: http://localhost:4000/api/v1
+      APP_URL: http://localhost:3001
+      API_URL: http://localhost:4000
+      CORS_ORIGIN: http://localhost:3001
+      MAIL_MODE: console
+      MAIL_FROM: EDSIS <noreply@edsis.local>
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Create CI env file
+        run: |
+          cat > .env <<'EOF'
+          NODE_ENV=test
+          DATABASE_URL=postgresql://edsis:edsis_dev@localhost:5432/edsis?schema=public
+          E2E_DATABASE_URL=postgresql://edsis:edsis_dev@localhost:5432/edsis?schema=public
+          REDIS_HOST=localhost
+          REDIS_PORT=6379
+          JWT_ACCESS_SECRET=ci-access-secret-with-at-least-thirty-two-chars
+          JWT_REFRESH_SECRET=ci-refresh-secret-with-at-least-thirty-two-chars
+          JWT_ACCESS_EXPIRES_IN=15m
+          JWT_REFRESH_EXPIRES_IN=7d
+          COOKIE_SECRET=ci-cookie-secret-with-at-least-thirty-two-chars
+          SUPER_ADMIN_EMAIL=admin@example.com
+          SUPER_ADMIN_PASSWORD=ChangeMe123
+          NEXT_PUBLIC_API_URL=http://localhost:4000/api/v1
+          APP_URL=http://localhost:3001
+          API_URL=http://localhost:4000
+          CORS_ORIGIN=http://localhost:3001
+          MAIL_MODE=console
+          MAIL_FROM=EDSIS <noreply@edsis.local>
+          EOF
+
+      - name: Generate Prisma Client
+        run: npm run db:generate
+
+      - name: Apply database migrations
+        run: npm run db:deploy
+
+      - name: Seed CI data
+        run: npm run db:seed
+
+      - name: Run lint
+        run: npm run lint
+
+      - name: Run typecheck
+        run: npm run typecheck
+
+      - name: Run unit tests
+        run: npm test -- --runInBand
+
+      - name: Run API e2e tests
+        run: npm run test:e2e -w @edsis/api
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run web e2e tests
+        run: npm run test:e2e:web
+
+      - name: Build
+        run: npm run build
+
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: playwright-report/
+          if-no-files-found: ignore

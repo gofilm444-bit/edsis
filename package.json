@@ -1,0 +1,34 @@
+{
+  "name": "edsis",
+  "version": "0.1.0",
+  "private": true,
+  "description": "EDSIS - Edukasi Digital, Sistem Informasi, dan Solusi Pembelajaran",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n api,web -c blue,green \"npm run dev -w @edsis/api\" \"npm run dev -w @edsis/web\"",
+    "dev:api": "npm run dev -w @edsis/api",
+    "dev:web": "npm run dev -w @edsis/web",
+    "build": "npm run build --workspaces --if-present",
+    "lint": "npm run lint --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "test:e2e:web": "playwright test",
+    "format": "prettier --write \"**/*.{ts,tsx,js,json,md,yml,yaml,css}\"",
+    "db:generate": "npm run prisma:generate -w @edsis/api",
+    "db:migrate": "npm run prisma:migrate -w @edsis/api --",
+    "db:deploy": "npm run prisma:deploy -w @edsis/api",
+    "db:seed": "npm run prisma:seed -w @edsis/api"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.60.0",
+    "concurrently": "^9.2.1",
+    "prettier": "^3.6.2"
+  },
+  "engines": {
+    "node": ">=22.0.0",
+    "npm": ">=10.0.0"
+  }
+}

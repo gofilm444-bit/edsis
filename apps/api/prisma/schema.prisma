@@ -1,0 +1,525 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+enum TenantStatus {
+  PENDING
+  ACTIVE
+  SUSPENDED
+  REJECTED
+}
+
+enum InstitutionType {
+  SCHOOL
+  UNIVERSITY
+  TRAINING_CENTER
+  EDUCATION_ORGANIZATION
+}
+
+enum MembershipStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+enum QuestionType {
+  MULTIPLE_CHOICE
+  MULTIPLE_SELECT
+  TRUE_FALSE
+  ESSAY
+}
+
+enum QuestionDifficulty {
+  EASY
+  MEDIUM
+  HARD
+}
+
+enum QuestionStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum CbtExamStatus {
+  DRAFT
+  PUBLISHED
+  CLOSED
+  ARCHIVED
+}
+
+enum CbtAttemptStatus {
+  IN_PROGRESS
+  SUBMITTED
+  AUTO_SUBMITTED
+}
+
+enum AiGenerationStatus {
+  PENDING
+  COMPLETED
+  FAILED
+}
+
+enum AiDraftStatus {
+  DRAFT
+  IMPORTED
+  REJECTED
+}
+
+model User {
+  id                    String               @id @default(uuid()) @db.Uuid
+  email                 String               @unique
+  passwordHash          String
+  fullName              String
+  phone                 String?
+  avatarUrl             String?
+  status                UserStatus           @default(ACTIVE)
+  isSuperAdmin          Boolean              @default(false)
+  emailVerifiedAt       DateTime?
+  lastLoginAt           DateTime?
+  createdAt             DateTime             @default(now())
+  updatedAt             DateTime             @updatedAt
+  deletedAt             DateTime?
+  sessions              UserSession[]
+  passwordResetTokens   PasswordResetToken[]
+  loginHistories        LoginHistory[]
+  memberships           TenantMembership[]
+  platformRoles         PlatformUserRole[]
+  auditLogs             AuditLog[]           @relation("AuditActor")
+  createdQuestions      QuestionBankItem[]   @relation("QuestionCreator")
+  updatedQuestions      QuestionBankItem[]   @relation("QuestionUpdater")
+  createdCbtExams       CbtExam[]            @relation("CbtExamCreator")
+  updatedCbtExams       CbtExam[]            @relation("CbtExamUpdater")
+  cbtAttempts           CbtAttempt[]
+  gradedCbtAnswers      CbtAttemptAnswer[]   @relation("CbtAnswerGrader")
+  aiGenerations         AiQuestionGeneration[]
+
+  @@index([email])
+  @@index([status])
+  @@map("users")
+}
+
+model UserSession {
+  id               String    @id @default(uuid()) @db.Uuid
+  userId           String    @db.Uuid
+  refreshTokenHash String    @unique
+  expiresAt        DateTime
+  revokedAt        DateTime?
+  ipAddress        String?
+  userAgent        String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([refreshTokenHash])
+  @@map("user_sessions")
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("password_reset_tokens")
+}
+
+model LoginHistory {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String?  @db.Uuid
+  email     String
+  success   Boolean
+  reason    String?
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([email, createdAt])
+  @@map("login_histories")
+}
+
+model Tenant {
+  id              String               @id @default(uuid()) @db.Uuid
+  name            String
+  slug            String               @unique
+  institutionType InstitutionType
+  email           String
+  phone           String?
+  address         String?
+  logoUrl         String?
+  primaryColor    String?
+  status          TenantStatus         @default(PENDING)
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+  deletedAt       DateTime?
+  domains         TenantDomain[]
+  settings        TenantSetting?
+  memberships     TenantMembership[]
+  roles           Role[]
+  auditLogs       AuditLog[]
+  questionBankItems QuestionBankItem[]
+  cbtExams        CbtExam[]
+  cbtAttempts     CbtAttempt[]
+  aiGenerations   AiQuestionGeneration[]
+
+  @@index([slug])
+  @@index([status])
+  @@map("tenants")
+}
+
+model TenantDomain {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  domain    String   @unique
+  verifiedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@map("tenant_domains")
+}
+
+model TenantSetting {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @unique @db.Uuid
+  locale    String   @default("id-ID")
+  timezone  String   @default("Asia/Jayapura")
+  metadata  Json?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@map("tenant_settings")
+}
+
+model TenantMembership {
+  id        String           @id @default(uuid()) @db.Uuid
+  tenantId  String           @db.Uuid
+  userId    String           @db.Uuid
+  status    MembershipStatus @default(ACTIVE)
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+  tenant    Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  roles     MembershipRole[]
+
+  @@unique([tenantId, userId])
+  @@index([userId, tenantId])
+  @@index([tenantId, status])
+  @@map("tenant_memberships")
+}
+
+model Role {
+  id          String             @id @default(uuid()) @db.Uuid
+  tenantId    String?            @db.Uuid
+  name        String
+  code        String
+  description String?
+  isSystem    Boolean            @default(false)
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+  tenant      Tenant?            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  permissions RolePermission[]
+  memberships MembershipRole[]
+  platformUsers PlatformUserRole[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId])
+  @@map("roles")
+}
+
+model Permission {
+  id          String             @id @default(uuid()) @db.Uuid
+  code        String             @unique
+  description String?
+  scope       String
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+  roles       RolePermission[]
+
+  @@index([scope])
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       String     @db.Uuid
+  permissionId String     @db.Uuid
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model MembershipRole {
+  membershipId String           @db.Uuid
+  roleId       String           @db.Uuid
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+  membership   TenantMembership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  role         Role             @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([membershipId, roleId])
+  @@map("membership_roles")
+}
+
+model PlatformUserRole {
+  userId    String   @db.Uuid
+  roleId    String   @db.Uuid
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      Role     @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+  @@index([roleId])
+  @@map("platform_user_roles")
+}
+
+model AuditLog {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String?  @db.Uuid
+  actorUserId String?  @db.Uuid
+  action      String
+  entityType  String
+  entityId    String?
+  metadata    Json?
+  ipAddress   String?
+  userAgent   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  tenant      Tenant?  @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+  actor       User?    @relation("AuditActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, createdAt])
+  @@index([actorUserId, createdAt])
+  @@index([action, createdAt])
+  @@map("audit_logs")
+}
+
+model QuestionBankItem {
+  id              String             @id @default(uuid()) @db.Uuid
+  tenantId        String             @db.Uuid
+  createdByUserId String?            @db.Uuid
+  updatedByUserId String?            @db.Uuid
+  subject         String
+  gradeLevel      String?
+  topic           String?
+  type            QuestionType       @default(MULTIPLE_CHOICE)
+  difficulty      QuestionDifficulty @default(MEDIUM)
+  status          QuestionStatus     @default(DRAFT)
+  prompt          String             @db.Text
+  explanation     String?            @db.Text
+  points          Int                @default(1)
+  tags            String[]           @default([])
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  deletedAt       DateTime?
+  tenant          Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  creator         User?              @relation("QuestionCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  updater         User?              @relation("QuestionUpdater", fields: [updatedByUserId], references: [id], onDelete: SetNull)
+  options         QuestionOption[]
+  cbtExamQuestions CbtExamQuestion[]
+  cbtAttemptAnswers CbtAttemptAnswer[]
+  importedAiDrafts AiGeneratedQuestion[]
+
+  @@index([tenantId, status])
+  @@index([tenantId, type])
+  @@index([tenantId, difficulty])
+  @@index([tenantId, subject])
+  @@index([tenantId, createdAt])
+  @@map("question_bank_items")
+}
+
+model QuestionOption {
+  id         String           @id @default(uuid()) @db.Uuid
+  questionId String           @db.Uuid
+  label      String
+  text       String           @db.Text
+  isCorrect  Boolean          @default(false)
+  order      Int              @default(0)
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+  question   QuestionBankItem @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@index([questionId, order])
+  @@map("question_options")
+}
+
+model CbtExam {
+  id              String            @id @default(uuid()) @db.Uuid
+  tenantId        String            @db.Uuid
+  createdByUserId String?           @db.Uuid
+  updatedByUserId String?           @db.Uuid
+  title           String
+  description     String?           @db.Text
+  subject         String?
+  gradeLevel      String?
+  durationMinutes Int               @default(60)
+  startAt         DateTime?
+  endAt           DateTime?
+  status          CbtExamStatus     @default(DRAFT)
+  shuffleQuestions Boolean          @default(false)
+  showResult      Boolean           @default(false)
+  maxAttempts     Int               @default(1)
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  deletedAt       DateTime?
+  tenant          Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  creator         User?             @relation("CbtExamCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  updater         User?             @relation("CbtExamUpdater", fields: [updatedByUserId], references: [id], onDelete: SetNull)
+  questions       CbtExamQuestion[]
+  attempts        CbtAttempt[]
+
+  @@index([tenantId, status])
+  @@index([tenantId, subject])
+  @@index([tenantId, startAt])
+  @@index([tenantId, createdAt])
+  @@map("cbt_exams")
+}
+
+model CbtExamQuestion {
+  id         String           @id @default(uuid()) @db.Uuid
+  examId     String           @db.Uuid
+  questionId String           @db.Uuid
+  order      Int              @default(0)
+  pointsOverride Int?
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+  exam       CbtExam          @relation(fields: [examId], references: [id], onDelete: Cascade)
+  question   QuestionBankItem @relation(fields: [questionId], references: [id], onDelete: Restrict)
+
+  @@unique([examId, questionId])
+  @@index([examId, order])
+  @@index([questionId])
+  @@map("cbt_exam_questions")
+}
+
+model CbtAttempt {
+  id                    String           @id @default(uuid()) @db.Uuid
+  tenantId              String           @db.Uuid
+  examId                String           @db.Uuid
+  userId                String           @db.Uuid
+  attemptNumber         Int
+  status                CbtAttemptStatus @default(IN_PROGRESS)
+  startedAt             DateTime         @default(now())
+  expiresAt             DateTime
+  submittedAt           DateTime?
+  score                 Float?
+  maxScore              Float
+  objectiveScore        Float?
+  requiresManualGrading Boolean          @default(false)
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @updatedAt
+  tenant                Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  exam                  CbtExam          @relation(fields: [examId], references: [id], onDelete: Cascade)
+  user                  User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  answers               CbtAttemptAnswer[]
+
+  @@unique([examId, userId, attemptNumber])
+  @@index([tenantId, userId, status])
+  @@index([examId, status])
+  @@index([expiresAt, status])
+  @@map("cbt_attempts")
+}
+
+model CbtAttemptAnswer {
+  id                String           @id @default(uuid()) @db.Uuid
+  attemptId         String           @db.Uuid
+  questionId        String           @db.Uuid
+  gradedByUserId    String?          @db.Uuid
+  order             Int
+  pointsPossible    Float
+  selectedOptionIds String[]         @default([])
+  textAnswer        String?          @db.Text
+  isCorrect         Boolean?
+  awardedPoints     Float?
+  feedback          String?          @db.Text
+  answeredAt        DateTime?
+  gradedAt          DateTime?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+  attempt           CbtAttempt       @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  question          QuestionBankItem @relation(fields: [questionId], references: [id], onDelete: Restrict)
+  grader            User?            @relation("CbtAnswerGrader", fields: [gradedByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([attemptId, questionId])
+  @@index([attemptId, order])
+  @@index([questionId])
+  @@index([gradedByUserId, gradedAt])
+  @@map("cbt_attempt_answers")
+}
+
+model AiQuestionGeneration {
+  id                String             @id @default(uuid()) @db.Uuid
+  tenantId          String             @db.Uuid
+  requestedByUserId String             @db.Uuid
+  subject           String
+  gradeLevel        String?
+  topic             String
+  questionType      QuestionType
+  difficulty        QuestionDifficulty
+  questionCount     Int
+  instructions      String?            @db.Text
+  provider          String
+  model             String
+  status            AiGenerationStatus @default(PENDING)
+  errorMessage      String?            @db.Text
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  completedAt       DateTime?
+  tenant            Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  requestedBy       User               @relation(fields: [requestedByUserId], references: [id], onDelete: Cascade)
+  drafts            AiGeneratedQuestion[]
+
+  @@index([tenantId, createdAt])
+  @@index([tenantId, status])
+  @@index([requestedByUserId, createdAt])
+  @@map("ai_question_generations")
+}
+
+model AiGeneratedQuestion {
+  id                 String             @id @default(uuid()) @db.Uuid
+  generationId       String             @db.Uuid
+  importedQuestionId String?            @db.Uuid
+  prompt             String             @db.Text
+  explanation        String?            @db.Text
+  type               QuestionType
+  difficulty         QuestionDifficulty
+  points             Int                @default(1)
+  tags               String[]           @default([])
+  options             Json?
+  status              AiDraftStatus      @default(DRAFT)
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+  importedAt          DateTime?
+  generation         AiQuestionGeneration @relation(fields: [generationId], references: [id], onDelete: Cascade)
+  importedQuestion   QuestionBankItem?   @relation(fields: [importedQuestionId], references: [id], onDelete: SetNull)
+
+  @@index([generationId, status])
+  @@index([importedQuestionId])
+  @@map("ai_generated_questions")
+}
